@@ -251,6 +251,21 @@ function TaskList({ workspaceId, projectId, editable }: { workspaceId: string; p
   const query = queryString(filters, page);
   const list = useQuery({ queryKey: ["projects", workspaceId, projectId, "tasks", query], queryFn: ({ signal }) => tasksApi.list(workspaceId, projectId, query, signal), refetchInterval: collaborationRefresh });
   const change = useChange(workspaceId);
+  const cache = useQueryClient();
+  const move = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: Task["status"] }) =>
+      tasksApi.move(workspaceId, projectId, id, status, null),
+    onSuccess: async () => {
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ["projects", workspaceId] }),
+        cache.invalidateQueries({ queryKey: ["workspace-dashboard", workspaceId] }),
+        cache.invalidateQueries({ queryKey: ["discussion", workspaceId, projectId] }),
+        cache.invalidateQueries({ queryKey: ["collaboration", workspaceId] }),
+      ]);
+    },
+  });
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())).toISOString().slice(0, 10);
   return <section className="workspace-panel">
     <h2>Task list</h2>
     {editable && <details className="project-create"><summary>Add task</summary>
@@ -262,13 +277,33 @@ function TaskList({ workspaceId, projectId, editable }: { workspaceId: string; p
       }}><Button type="submit" disabled={change.isPending}>Create task</Button></TaskForm>
     </details>}
     <Filters statuses={taskStatuses} labelFilter onApply={(value) => { setFilters(value); setPage(1); }} />
-    <Feedback loading={list.isPending} error={change.error || list.error} />
+    <Feedback loading={list.isPending} error={move.error || change.error || list.error} />
     {list.data?.items.length === 0 && <p>No tasks match your filters.</p>}
-    <ul className="workspace-list">{list.data?.items.map((task) => <li key={task.id}>
-      <Link href={projectHref(workspaceId, projectId, task.id)}>{task.title}</Link>
-      <span className="workspace-role">{title(task.status)}</span>
-      <span>{title(task.priority)} priority{task.dueDate ? ` · Due ${date(task.dueDate)}` : ""}</span>
-    </li>)}</ul>
+    {move.isPending && <p role="status">Saving task status…</p>}
+    <ul className="task-list">{list.data?.items.map((task) => {
+      const due = date(task.dueDate);
+      const overdue = Boolean(due && due < today && task.status !== "DONE");
+      const people = task.participants.filter(({ role }) => role === "ASSIGNEE");
+      const checked = task.subtasks.filter(({ completed }) => completed).length;
+      const status = move.isPending && move.variables.id === task.id ? move.variables.status : task.status;
+      return <li key={task.id} className="task-list-row">
+        <div className="task-list-primary">
+          <Link href={projectHref(workspaceId, projectId, task.id)}>{task.title}</Link>
+          {task.labels.length > 0 && <ul className="task-list-labels" aria-label="Labels">
+            {task.labels.map((label) => <li className="workspace-role" key={label}>{label}</li>)}
+          </ul>}
+        </div>
+        <div className="task-list-meta">
+          <span className="board-priority" data-priority={task.priority}>{title(task.priority)} priority</span>
+          {due && <time className="task-list-due" data-overdue={overdue} dateTime={due}>{overdue ? "Overdue" : "Due"} {due}</time>}
+          {task.subtasks.length > 0 && <span>{checked}/{task.subtasks.length} subtasks</span>}
+          {people.length > 0 && <span className="task-list-people">{people.map(({ user }) => user.name).join(", ")}</span>}
+        </div>
+        {editable ? <select className="task-list-status" value={status} aria-label={`Status for ${task.title}`} disabled={move.isPending}
+          onChange={(event) => move.mutate({ id: task.id, status: event.target.value as Task["status"] })}>{options(taskStatuses)}</select>
+          : <span className="workspace-role task-list-status">{title(status)}</span>}
+      </li>;
+    })}</ul>
     {list.data && <PageControls page={page} pages={list.data.pages} update={setPage} />}
   </section>;
 }

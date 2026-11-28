@@ -240,3 +240,17 @@ h2, h3 { font-weight: 650; }
 .auth-state, .dashboard-empty { display: grid; justify-items: start; gap: .75rem; }
 .auth-state p { color: var(--muted); line-height: 1.55; }
 .auth-state a { color: var(--link); text-decoration: underline; }
+
+.task-list { display: grid; }
+.task-list-row { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) auto; gap: .5rem 1rem; align-items: center; padding: .85rem .2rem; border-top: 1px solid var(--line); }
+.task-list-primary { min-width: 0; display: grid; gap: .4rem; overflow-wrap: anywhere; }
+.task-list-primary > a { width: fit-content; font-weight: 650; }
+.task-list-labels, .task-list-meta { display: flex; flex-wrap: wrap; gap: .35rem .7rem; }
+.task-list-meta { color: var(--muted); font-size: .82rem; }
+.task-list-people { overflow-wrap: anywhere; }
+.task-list-due[data-overdue="true"] { color: var(--error); font-weight: 650; }
+.task-list-status { justify-self: end; }
+@media (max-width: 700px) {
+  .task-list-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .task-list-primary { grid-column: 1 / -1; }
+}
