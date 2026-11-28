@@ -4,6 +4,8 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { TaskDiscussion } from "./collaboration";
+import { collaborationRefresh } from "@/lib/collaboration-api";
 import { ProjectBoard } from "./project-board";
 import { ProjectCalendar } from "./project-calendar";
 import { TaskAttachments } from "./task-attachments";
@@ -54,7 +56,7 @@ export function ProjectsScreen() {
         <nav aria-label="Project workspaces" className="project-workspaces">
           {workspaces.data.map((workspace) => <Link key={workspace.id} href={projectHref(workspace.id)} aria-current={workspace.id === active.id ? "page" : undefined}>{workspace.name}</Link>)}
         </nav>
-        {projectId ? <ProjectDetails key={active.id + projectId} workspace={active} projectId={projectId} taskId={taskId} view={view} /> : <ProjectsList key={active.id} workspace={active} />}
+        {projectId ? <ProjectDetails key={active.id + projectId} workspace={active} projectId={projectId} taskId={taskId} view={view} /> : <ProjectsList key={active.id} workspace={active} startCreating={params.get("create") === "1"} />}
       </> : <p><Link href="/workspaces">Create a workspace</Link> to start a project.</p>)}
     </main>;
 }
@@ -114,7 +116,7 @@ function projectInput(form: HTMLFormElement) {
   };
 }
 
-function ProjectsList({ workspace }: { workspace: Workspace }) {
+function ProjectsList({ workspace, startCreating }: { workspace: Workspace; startCreating: boolean }) {
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
   const query = queryString(filters, page);
@@ -122,7 +124,7 @@ function ProjectsList({ workspace }: { workspace: Workspace }) {
   const change = useChange(workspace.id);
   const mayManage = workspace.role === "OWNER" || workspace.role === "ADMIN";
   return <>
-    {mayManage && <details className="workspace-panel project-create"><summary>Create project</summary>
+    {mayManage && <details className="workspace-panel project-create" open={startCreating || undefined}><summary>Create project</summary>
       <form className="auth-fields" onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -247,8 +249,23 @@ function TaskList({ workspaceId, projectId, editable }: { workspaceId: string; p
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
   const query = queryString(filters, page);
-  const list = useQuery({ queryKey: ["projects", workspaceId, projectId, "tasks", query], queryFn: ({ signal }) => tasksApi.list(workspaceId, projectId, query, signal) });
+  const list = useQuery({ queryKey: ["projects", workspaceId, projectId, "tasks", query], queryFn: ({ signal }) => tasksApi.list(workspaceId, projectId, query, signal), refetchInterval: collaborationRefresh });
   const change = useChange(workspaceId);
+  const cache = useQueryClient();
+  const move = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: Task["status"] }) =>
+      tasksApi.move(workspaceId, projectId, id, status, null),
+    onSuccess: async () => {
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ["projects", workspaceId] }),
+        cache.invalidateQueries({ queryKey: ["workspace-dashboard", workspaceId] }),
+        cache.invalidateQueries({ queryKey: ["discussion", workspaceId, projectId] }),
+        cache.invalidateQueries({ queryKey: ["collaboration", workspaceId] }),
+      ]);
+    },
+  });
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())).toISOString().slice(0, 10);
   return <section className="workspace-panel">
     <h2>Task list</h2>
     {editable && <details className="project-create"><summary>Add task</summary>
@@ -260,13 +277,33 @@ function TaskList({ workspaceId, projectId, editable }: { workspaceId: string; p
       }}><Button type="submit" disabled={change.isPending}>Create task</Button></TaskForm>
     </details>}
     <Filters statuses={taskStatuses} labelFilter onApply={(value) => { setFilters(value); setPage(1); }} />
-    <Feedback loading={list.isPending} error={change.error || list.error} />
+    <Feedback loading={list.isPending} error={move.error || change.error || list.error} />
     {list.data?.items.length === 0 && <p>No tasks match your filters.</p>}
-    <ul className="workspace-list">{list.data?.items.map((task) => <li key={task.id}>
-      <Link href={projectHref(workspaceId, projectId, task.id)}>{task.title}</Link>
-      <span className="workspace-role">{title(task.status)}</span>
-      <span>{title(task.priority)} priority{task.dueDate ? ` · Due ${date(task.dueDate)}` : ""}</span>
-    </li>)}</ul>
+    {move.isPending && <p role="status">Saving task status…</p>}
+    <ul className="task-list">{list.data?.items.map((task) => {
+      const due = date(task.dueDate);
+      const overdue = Boolean(due && due < today && task.status !== "DONE");
+      const people = task.participants.filter(({ role }) => role === "ASSIGNEE");
+      const checked = task.subtasks.filter(({ completed }) => completed).length;
+      const status = move.isPending && move.variables.id === task.id ? move.variables.status : task.status;
+      return <li key={task.id} className="task-list-row">
+        <div className="task-list-primary">
+          <Link href={projectHref(workspaceId, projectId, task.id)}>{task.title}</Link>
+          {task.labels.length > 0 && <ul className="task-list-labels" aria-label="Labels">
+            {task.labels.map((label) => <li className="workspace-role" key={label}>{label}</li>)}
+          </ul>}
+        </div>
+        <div className="task-list-meta">
+          <span className="board-priority" data-priority={task.priority}>{title(task.priority)} priority</span>
+          {due && <time className="task-list-due" data-overdue={overdue} dateTime={due}>{overdue ? "Overdue" : "Due"} {due}</time>}
+          {task.subtasks.length > 0 && <span>{checked}/{task.subtasks.length} subtasks</span>}
+          {people.length > 0 && <span className="task-list-people">{people.map(({ user }) => user.name).join(", ")}</span>}
+        </div>
+        {editable ? <select className="task-list-status" value={status} aria-label={`Status for ${task.title}`} disabled={move.isPending}
+          onChange={(event) => move.mutate({ id: task.id, status: event.target.value as Task["status"] })}>{options(taskStatuses)}</select>
+          : <span className="workspace-role task-list-status">{title(status)}</span>}
+      </li>;
+    })}</ul>
     {list.data && <PageControls page={page} pages={list.data.pages} update={setPage} />}
   </section>;
 }
@@ -277,7 +314,7 @@ function TaskDetails({ workspaceId, projectId, taskId, editable, members, view }
   const [deleted, setDeleted] = useState(false);
   const result = useQuery({
     queryKey: ["projects", workspaceId, projectId, "task", taskId],
-    queryFn: ({ signal }) => tasksApi.get(workspaceId, projectId, taskId, signal), enabled: !deleted, retry: false,
+    queryFn: ({ signal }) => tasksApi.get(workspaceId, projectId, taskId, signal), enabled: !deleted, retry: false, refetchInterval: collaborationRefresh,
   });
   const change = useChange(workspaceId);
   const cache = useQueryClient();
@@ -339,6 +376,7 @@ function TaskDetails({ workspaceId, projectId, taskId, editable, members, view }
         change.mutate(async () => { await tasksApi.createSubtask(workspaceId, projectId, taskId, value); form.reset(); });
       }}><label>Subtask title<input name="title" minLength={2} maxLength={150} required /></label><Button type="submit" disabled={change.isPending}>Add subtask</Button></form>}
       <TaskAttachments workspaceId={workspaceId} projectId={projectId} taskId={taskId} editable={editable} />
+      <TaskDiscussion workspaceId={workspaceId} projectId={projectId} taskId={taskId} editable={editable} />
     </>}
   </section>;
 }
