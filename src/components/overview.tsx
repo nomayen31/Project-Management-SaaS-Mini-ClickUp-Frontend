@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "./ui/button";
 import { DashboardInsights } from "./dashboard-insights";
+import { LoadingPanel } from "./loading-panel";
 import { HealthPanel } from "./health-panel";
 import { projectsApi } from "@/lib/projects-api";
 import { workspacesApi, WorkspaceRequestError } from "@/lib/workspaces-api";
@@ -41,13 +42,18 @@ export function Overview() {
         </select>
       </div>}
     </div>
-    {signedOut || unavailable || (workspaces.isSuccess && !active) ? <section className="dashboard-welcome">
+    {unavailable ? <section className="dashboard-welcome" aria-labelledby="setup-title">
       <FolderKanban size={25} aria-hidden="true" />
-      <h2>{signedOut || unavailable ? "Open your workspace" : "Create your first workspace"}</h2>
-      <p>{signedOut ? "Sign in to see your projects and their progress." : unavailable ? "Sign-in options depend on how this environment is configured." : "Create a workspace to organize projects and invite your team."}</p>
-      <Link className="dashboard-cta" href={signedOut || unavailable ? "/auth" : "/workspaces"}>{signedOut || unavailable ? "Go to sign-in" : "Create workspace"}<ArrowUpRight size={16} aria-hidden="true" /></Link>
+      <h2 id="setup-title">Workspace access is unavailable</h2>
+      <p>TaskFlow needs an active sign-in method before you can open a workspace.</p>
+      <Button disabled={workspaces.isFetching} onClick={() => void workspaces.refetch()}>Check again</Button>
+    </section> : signedOut || (workspaces.isSuccess && !active) ? <section className="dashboard-welcome">
+      <FolderKanban size={25} aria-hidden="true" />
+      <h2>{signedOut ? "Open your workspace" : "Create your first workspace"}</h2>
+      <p>{signedOut ? "Sign in to see your projects and their progress." : "Create a workspace to organize projects and invite your team."}</p>
+      <Link className="dashboard-cta" href={signedOut ? "/auth" : "/workspaces"}>{signedOut ? "Go to sign-in" : "Create workspace"}<ArrowUpRight size={16} aria-hidden="true" /></Link>
     </section> : <>
-      {workspaces.isPending && <p role="status">Loading your workspaces…</p>}
+      {workspaces.isPending && <LoadingPanel label="Loading your workspaces" />}
       {workspaces.isError && <div className="workspace-panel"><p role="alert">Workspaces could not be loaded.</p><Button onClick={() => void workspaces.refetch()}>Try again</Button></div>}
       {active && <DashboardInsights workspaceId={active.id} />}
       {active && <section className="workspace-panel dashboard-projects" aria-labelledby="recent-project-title">
@@ -55,9 +61,12 @@ export function Overview() {
           <h2 id="recent-project-title">Recent projects {projects.data && <span className="workspace-role">{projects.data.total}</span>}</h2>
           <Link href={projectsHref}>View all projects <ArrowUpRight size={15} aria-hidden="true" /></Link>
         </div>
-        {projects.isPending && <p role="status">Loading projects…</p>}
+        {projects.isPending && <LoadingPanel label="Loading projects" />}
         {projects.isError && <div><p role="alert">Projects could not be loaded.</p><Button onClick={() => void projects.refetch()}>Try again</Button></div>}
-        {projects.data?.items.length === 0 && <p>This workspace has no projects yet.</p>}
+        {projects.data?.items.length === 0 && <div className="dashboard-empty">
+          <p>This workspace has no projects yet.</p>
+          {(active.role === "OWNER" || active.role === "ADMIN") && <Link href={projectsHref + "&create=1"}>Create your first project</Link>}
+        </div>}
         <ul className="dashboard-project-list">{projects.data?.items.map((project) => <li key={project.id}>
           <div className="dashboard-project-title">
             <FolderKanban size={19} aria-hidden="true" />

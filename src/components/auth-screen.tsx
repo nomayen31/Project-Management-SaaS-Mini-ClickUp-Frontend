@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createAuthClient } from "better-auth/react";
 import { dashClient, sentinelClient } from "@better-auth/infra/client";
 import { z } from "zod";
+import { LoadingPanel } from "./loading-panel";
 import { AccountPreferences } from "./account-preferences";
 import { Button } from "@/components/ui/button";
 
@@ -36,16 +37,21 @@ export function AuthScreen() {
     retry: false,
   });
 
+  const data = providers.data;
+  const available = data?.email || data?.google;
+  const emailOnlyMode = mode === "sign-up" || mode === "forgot" || mode === "reset" || mode === "verify";
+
   return (
     <main className="auth-layout">
       <section className="auth-panel" aria-labelledby="auth-heading">
         <Link href="/" className="auth-brand">TaskFlow</Link>
         <h1 id="auth-heading">{titles[mode]}</h1>
-        {providers.isPending && <p role="status">Loading sign-in options…</p>}
+        {providers.isPending && <LoadingPanel label="Loading sign-in options" />}
         {providers.isError && <><p role="alert">Sign-in options could not be loaded.</p><Button onClick={() => void providers.refetch()}>Try again</Button></>}
-        {providers.data && (providers.data.email || providers.data.google
-          ? <AuthForm key={mode} mode={mode} providers={providers.data} token={params.get("token")} callbackError={params.has("error")} verified={params.get("verified") === "1"} />
-          : <p>Authentication is unavailable. Contact your administrator.</p>)}
+        {data && (available
+          ? emailOnlyMode && !data.email ? <div className="auth-state"><p>Email sign-in is unavailable. Continue with Google from the sign-in page.</p><Link href="/auth">Back to sign in</Link></div>
+            : <AuthForm key={mode} mode={mode} providers={data} token={params.get("token")} callbackError={params.has("error")} verified={params.get("verified") === "1"} />
+          : <div className="auth-state"><p>Sign-in is unavailable. Ask your administrator to enable a sign-in method.</p><Button disabled={providers.isFetching} onClick={() => void providers.refetch()}>Check again</Button><Link href="/">Back to overview</Link></div>)}
       </section>
     </main>
   );

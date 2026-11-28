@@ -232,3 +232,11 @@ h2, h3 { font-weight: 650; }
 .account-profile, .account-preferences { display: grid; gap: .55rem; border-top: 1px solid var(--line); padding-block: .85rem; }
 .auth-fields .account-preferences label { display: flex; align-items: center; gap: .5rem; }
 @media (max-width: 850px) { .dashboard-insight-grid { grid-template-columns: 1fr; } }
+
+.loading-panel { display: grid; gap: .55rem; padding: .85rem; }
+.loading-panel span { display: block; height: .7rem; width: 100%; background: var(--role-bg); border-radius: .4rem; }
+.loading-panel span:first-child { width: 45%; }
+.loading-panel span:last-child { width: 68%; }
+.auth-state, .dashboard-empty { display: grid; justify-items: start; gap: .75rem; }
+.auth-state p { color: var(--muted); line-height: 1.55; }
+.auth-state a { color: var(--link); text-decoration: underline; }

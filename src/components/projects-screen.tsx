@@ -56,7 +56,7 @@ export function ProjectsScreen() {
         <nav aria-label="Project workspaces" className="project-workspaces">
           {workspaces.data.map((workspace) => <Link key={workspace.id} href={projectHref(workspace.id)} aria-current={workspace.id === active.id ? "page" : undefined}>{workspace.name}</Link>)}
         </nav>
-        {projectId ? <ProjectDetails key={active.id + projectId} workspace={active} projectId={projectId} taskId={taskId} view={view} /> : <ProjectsList key={active.id} workspace={active} />}
+        {projectId ? <ProjectDetails key={active.id + projectId} workspace={active} projectId={projectId} taskId={taskId} view={view} /> : <ProjectsList key={active.id} workspace={active} startCreating={params.get("create") === "1"} />}
       </> : <p><Link href="/workspaces">Create a workspace</Link> to start a project.</p>)}
     </main>;
 }
@@ -116,7 +116,7 @@ function projectInput(form: HTMLFormElement) {
   };
 }
 
-function ProjectsList({ workspace }: { workspace: Workspace }) {
+function ProjectsList({ workspace, startCreating }: { workspace: Workspace; startCreating: boolean }) {
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
   const query = queryString(filters, page);
@@ -124,7 +124,7 @@ function ProjectsList({ workspace }: { workspace: Workspace }) {
   const change = useChange(workspace.id);
   const mayManage = workspace.role === "OWNER" || workspace.role === "ADMIN";
   return <>
-    {mayManage && <details className="workspace-panel project-create"><summary>Create project</summary>
+    {mayManage && <details className="workspace-panel project-create" open={startCreating || undefined}><summary>Create project</summary>
       <form className="auth-fields" onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
